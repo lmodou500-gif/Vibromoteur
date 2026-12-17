@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VibroMoteur</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="VibroMoteur">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="claude:search" content="Application d’analyse vibratoire d’un moteur asynchrone. Elle mesure avec l’accéléromètre du téléphone ou simule un signal, calcule la FFT, la vitesse, le couple et les puissances, sur un synoptique façon tableau noir.">
+<style>
+:root{color-scheme:light;--bg:#eef0ec;--card:#fff;--ink:#1c2624;--mut:#56635f;--ac:#14655a;--board:#24302d;--chalk:#f1f4ee;--y:#f4d35e;--line:#cbd2cd;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#121716;--card:#1b2221;--ink:#e8ede9;--mut:#9dada7;--ac:#5cc2ac;--line:#35413e}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#121716;--card:#1b2221;--ink:#e8ede9;--mut:#9dada7;--ac:#5cc2ac;--line:#35413e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:12px}
+h1{font-size:1.5rem;margin:4px 0 12px}h2{font-size:1.05rem;margin:0 0 8px}
+section{background:var(--card);border-radius:12px;padding:12px;margin-bottom:12px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{font-size:.82rem;color:var(--mut);display:block}
+input,select,button{font:inherit;width:100%;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:6px 8px}
+button{background:var(--ac);border-color:var(--ac);color:var(--bg);font-weight:600}
+button.s{background:none;color:var(--ac)}
+#msg{margin:8px 0 0;font-weight:600}
+img{max-width:100%;border-radius:8px;margin-top:8px}
+#board{background:var(--board);color:var(--chalk);text-align:center}
+.b{border:2px solid var(--chalk);border-radius:4px;padding:8px;margin:0 auto;max-width:360px}
+.b output{display:block;color:var(--y);font-size:1.5rem;font-weight:700;font-variant-numeric:tabular-nums}
+.a{font-size:.9rem;padding:4px}
+#board .g .b{width:100%;font-size:.85rem}
+canvas{width:100%;height:230px;touch-action:manipulation}
+</style>
+</head>
+<body>
+<main>
+<h1>VibroMoteur</h1>
+<section>
+<h2>Acquisition</h2>
+<div class="g">
+<label>Durée de mesure (s)<input id="dur" type="number" value="10" min="3" max="60"></label>
+<label>Pic mesuré<select id="h"><option value="1">1 × fr (balourd)</option><option value="2">2 × fr (désalignement)</option><option value="0.5">0,5 × fr</option></select></label>
+<button id="go">Mesurer (téléphone posé)</button><button id="stop" class="s">Arrêter</button>
+<label>Vitesse simulée (tr/min)<input id="nsim" type="number" value="1435"></label>
+<button id="sim" class="s">Simuler</button>
+<label>Saisie manuelle de fr (Hz)<input id="man" type="number" step="0.01" inputmode="decimal"></label>
+<button id="useman" class="s">Calculer avec fr</button>
+</div>
+<p id="msg" role="status">Posez le téléphone à plat sur le carter, puis touchez « Mesurer ». Sans capteur, utilisez la simulation.</p>
+</section>
+<section>
+<h2>Plaque signalétique</h2>
+<label>Photo de la plaque (à recopier ci-dessous)<input id="photo" type="file" accept="image/*" capture="environment"></label>
+<img id="img" alt="Plaque signalétique" hidden>
+<div class="g" id="plate">
+<label>Pn (W)<input id="Pn" type="number" value="3000"></label>
+<label>Nn (tr/min)<input id="Nn" type="number" value="1435"></label>
+<label>Fréquence (Hz)<input id="f" type="number" value="50"></label>
+<label>Paires de pôles<input id="p" type="number" value="2"></label>
+<label>U (V)<input id="U" type="number" value="400"></label>
+<label>I (A)<input id="I" type="number" step="0.1" value="6.6"></label>
+<label>cos φ<input id="cos" type="number" step="0.01" value="0.81"></label>
+<label>Rendement η (0 à 1)<input id="eta" type="number" step="0.001" value="0.81"></label>
+<label>Cu : pente a<input id="a" type="number" step="0.001" value="-0.31"></label>
+<label>Cu : ordonnée b<input id="b" type="number" step="0.1" value="465"></label>
+<button id="ceta" class="s">η d’après U, I, cos φ</button>
+<button id="cab" class="s">a et b d’après la plaque</button>
+</div>
+</section>
+<section id="board">
+<div class="b">VIB → FFT<output id="ofr">–</output></div><div class="a">↓</div>
+<div class="b">NR = fr × 60<output id="oN">–</output></div><div class="a">↓</div>
+<div class="b"><span id="law">Cu = a × NR + b</span><output id="oC">–</output></div><div class="a">↓</div>
+<div class="b">ΩR = π × NR / 30<output id="oW">–</output></div><div class="a">↓</div>
+<div class="b">Pu = Cu × ΩR<output id="oP">–</output></div><div class="a">↙ ↘</div>
+<div class="g">
+<div class="b">PE1 = Pu / η<output id="o1">–</output></div>
+<div class="b">PE2 = Pu + 277 + 454 (Pu/3000)²<output id="o2">–</output></div>
+</div>
+<p id="ref"></p>
+</section>
+<section>
+<h2>Spectre FFT</h2>
+<canvas id="cv"></canvas>
+<p id="info">Lancez une mesure. Touchez ensuite le spectre pour choisir un autre pic.</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id), v=id=>parseFloat($(id).value);
+const say=t=>$('msg').textContent=t;
+const fmt=(x,d,u)=>x.toLocaleString('fr-FR',{maximumFractionDigits:d,minimumFractionDigits:d})+' '+u;
+let data=[], fr=null, spec=null, timer=null, wait=null, run=0;
+
+/* Calculs du synoptique */
+function calc(){
+  const elec=Math.sqrt(3)*v('U')*v('I')*v('cos');
+  $('law').textContent=`Cu = ${$('a').value} × NR + ${$('b').value}`;
+  $('ref').textContent=isFinite(elec)?`Puissance absorbée nominale (plaque) : ${fmt(elec,0,'W')}`:'';
+  if(!(fr>0))return;
+  const N=fr*60, C=v('a')*N+v('b'), W=Math.PI*N/30, P=C*W, eta=v('eta');
+  const ok=P>=0;
+  $('ofr').textContent='fr = '+fmt(fr,2,'Hz');
+  $('oN').textContent=fmt(N,0,'tr/min');
+  $('oC').textContent=fmt(C,2,'N·m');
+  $('oW').textContent=fmt(W,1,'rad/s');
+  $('oP').textContent=fmt(P,0,'W');
+  $('o1').textContent=ok&&eta>0&&eta<=1?fmt(P/eta,0,'W'):'–';
+  $('o2').textContent=ok?fmt(P+277+454*(P/3000)**2,0,'W'):'–';
+  if(!ok)say('NR dépasse la vitesse de synchronisme : couple négatif. Vérifiez le pic choisi.');
+  else if(P>1.25*v('Pn'))say('Pu dépasse 125 % de Pn : vérifiez le pic, ou les coefficients a et b.');
+}
+
+/* FFT radix 2, sur place */
+function fft(re,im){
+  const n=re.length;
+  for(let i=1,j=0;i<n;i++){
+    let bit=n>>1; for(;j&bit;bit>>=1)j^=bit; j^=bit;
+    if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]];}
+  }
+  for(let len=2;len<=n;len*=2)for(let i=0;i<n;i+=len)for(let k=0;k<len/2;k++){
+    const t=-2*Math.PI*k/len,c=Math.cos(t),s=Math.sin(t),j=i+k,m=j+len/2;
+    const x=re[m]*c-im[m]*s,y=re[m]*s+im[m]*c;
+    re[m]=re[j]-x;im[m]=im[j]-y;re[j]+=x;im[j]+=y;
+  }
+}
+
+/* data : [t en s, x, y, z] */
+function analyse(src){
+  if(data.length<64){say('Trop peu d’échantillons. Autorisez le capteur, allongez la durée ou utilisez la simulation.');return;}
+  const t0=data[0][0], T=data[data.length-1][0]-t0, fs=(data.length-1)/T;
+  const n=Math.floor(T*fs)+1;               // rééchantillonnage à pas constant
+  let size=4096; while(size<n)size*=2;
+  const power=new Float64Array(size/2);
+  for(let ax=1;ax<=3;ax++){
+    const x=new Float64Array(n);
+    for(let i=0,j=0;i<n;i++){
+      const t=t0+i/fs; while(j<data.length-2&&data[j+1][0]<t)j++;
+      const A=data[j],B=data[j+1],r=(t-A[0])/((B[0]-A[0])||1);
+      x[i]=A[ax]+r*(B[ax]-A[ax]);
+    }
+    const mean=x.reduce((s,q)=>s+q,0)/n, re=new Float64Array(size), im=new Float64Array(size);
+    let sw=0;
+    for(let i=0;i<n;i++){const w=.5-.5*Math.cos(2*Math.PI*i/(n-1));re[i]=(x[i]-mean)*w;sw+=w;}
+    fft(re,im);
+    for(let k=0;k<size/2;k++)power[k]+=(re[k]**2+im[k]**2)*(2/sw)**2;
+  }
+  spec={amp:power.map(Math.sqrt),df:fs/size,fs};
+  /* Fenêtre de recherche autour du fonctionnement entre vide et charge */
+  const h=v('h'), Ns=60*v('f')/v('p'), lo=(Ns-2*(Ns-v('Nn')))/60*h, hi=Ns/60*h*1.005;
+  if(fs/2<hi){fr=null;draw();say(`Capteur trop lent (${fs.toFixed(0)} Hz) pour voir ${hi.toFixed(1)} Hz. Utilisez la saisie manuelle ou la simulation.`);return;}
+  pick(lo,hi);
+  say(`${src} : ${data.length} échantillons à ${fs.toFixed(0)} Hz sur ${T.toFixed(1)} s. Résolution ≈ ${fmt(60/T,0,'tr/min')}.`);
+  const med=[...spec.amp].sort((a,b)=>a-b)[size/4];
+  if(spec.peak<5*med)say('Pic peu net : rapprochez le téléphone du palier et recommencez.');
+  calc();draw();
+}
+
+/* Pic maximal dans [lo, hi], affiné par interpolation parabolique */
+function pick(lo,hi){
+  const a=spec.amp,df=spec.df;
+  let k=Math.max(1,Math.ceil(lo/df)); const end=Math.min(a.length-2,Math.floor(hi/df));
+  for(let i=k;i<=end;i++)if(a[i]>a[k])k=i;
+  const den=a[k-1]-2*a[k]+a[k+1], d=den?.5*(a[k-1]-a[k+1])/den:0;
+  spec.peak=a[k]; spec.f=(k+Math.max(-.5,Math.min(.5,d)))*df;
+  fr=spec.f/v('h');
+}
+
+/* Spectre */
+function draw(){
+  const c=$('cv'),r=window.devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;
+  c.width=W*r;c.height=H*r;const g=c.getContext('2d');g.scale(r,r);
+  if(!spec)return;
+  const css=getComputedStyle(document.documentElement),col=n=>css.getPropertyValue(n);
+  const fmax=Math.min(spec.fs/2,60), top=Math.max(...spec.amp.slice(Math.ceil(2/spec.df),Math.floor(fmax/spec.df)))||1;
+  const X=f=>36+f/fmax*(W-44), Y=a=>H-28-Math.min(a/top,1)*(H-56);
+  g.font='12px system-ui';g.fillStyle=col('--mut');g.strokeStyle=col('--line');
+  for(let f=0;f<=fmax;f+=10){g.beginPath();g.moveTo(X(f),28);g.lineTo(X(f),H-28);g.stroke();g.fillText(f,X(f)-6,H-14);}
+  g.fillText('Hz',W-18,H-2);g.fillText(top.toPrecision(2)+' m/s²',0,12);
+  g.strokeStyle=col('--ac');g.lineWidth=1.5;g.beginPath();
+  for(let k=0;k*spec.df<=fmax&&k<spec.amp.length;k++)g[k?'lineTo':'moveTo'](X(k*spec.df),Y(spec.amp[k]));
+  g.stroke();
+  if(fr){const x=X(spec.f);g.strokeStyle='#d9480f';g.setLineDash([5,4]);g.beginPath();g.moveTo(x,28);g.lineTo(x,H-28);g.stroke();
+    g.fillStyle=col('--ink');g.textAlign='center';g.fillText(fmt(spec.f,2,'Hz'),Math.max(60,Math.min(W-60,x)),24);
+    $('info').textContent=`Pic à ${fmt(spec.f,2,'Hz')}, soit fr = ${fmt(fr,2,'Hz')} = ${fmt(fr*60,0,'tr/min')}. Touchez le spectre pour choisir un autre pic.`;}
+}
+$('cv').onclick=e=>{if(!spec)return;const c=$('cv'),fmax=Math.min(spec.fs/2,60);
+  const f=(e.clientX-c.getBoundingClientRect().left-36)/(c.clientWidth-44)*fmax;pick(f-1,f+1);calc();draw();};
+
+/* Accéléromètre */
+function onMotion(e){
+  let a=e.acceleration; if(!a||a.x==null)a=e.accelerationIncludingGravity;
+  if(a&&a.x!=null)data.push([e.timeStamp/1000,a.x,a.y,a.z]);
+}
+function halt(){run++;clearTimeout(timer);clearTimeout(wait);window.removeEventListener('devicemotion',onMotion);}
+$('go').onclick=async()=>{
+  halt();const id=run;
+  if(!window.DeviceMotionEvent){say('Aucun accéléromètre ici. Utilisez la simulation.');return;}
+  try{ // iOS : la demande doit partir directement du clic
+    if(DeviceMotionEvent.requestPermission&&await DeviceMotionEvent.requestPermission()!=='granted'){
+      say('Accès refusé. Fermez l’onglet Safari, rouvrez la page et acceptez « Mouvement et orientation ».');return;}
+  }catch(err){say('Capteur bloqué : ouvrez la page en HTTPS, directement dans Safari.');return;}
+  if(id!==run)return;
+  say('Posez le téléphone et ne le touchez plus. Départ dans 3 s.');
+  wait=setTimeout(()=>{data=[];window.addEventListener('devicemotion',onMotion);say('Mesure en cours…');
+    timer=setTimeout(()=>{halt();analyse('Mesure');},Math.max(3,v('dur')||10)*1000);},3000);
+};
+$('stop').onclick=()=>{halt();data.length?analyse('Mesure arrêtée'):say('Mesure annulée.');};
+
+/* Simulation : fondamentale, harmonique 2 et bruit, à 100 Hz */
+$('sim').onclick=()=>{
+  halt();const f=v('nsim')/60,h=v('h'),noise=()=>(Math.random()-.5)*.3;
+  if(!(f>0)){say('Indiquez une vitesse simulée positive.');return;}
+  data=Array.from({length:Math.round(Math.max(3,v('dur')||10)*100)},(_, i)=>{const t=i/100,w=2*Math.PI*f*h*t;
+    return[t,Math.sin(w)+noise(),.5*Math.cos(w)+noise(),.2*Math.sin(2*w)+noise()];});
+  analyse('Simulation');
+};
+$('useman').onclick=()=>{halt();if(!(v('man')>0)){say('Saisissez une fréquence positive.');return;}
+  fr=v('man');spec=null;data=[];draw();$('info').textContent='Pas de spectre en saisie manuelle.';say('Calcul avec la fréquence saisie.');calc();};
+
+/* Plaque */
+$('photo').onchange=e=>{const file=e.target.files[0];if(file){$('img').src=URL.createObjectURL(file);$('img').hidden=false;}};
+$('ceta').onclick=()=>{const eta=v('Pn')/(Math.sqrt(3)*v('U')*v('I')*v('cos'));
+  if(eta>0&&eta<=1){$('eta').value=eta.toFixed(3);calc();}else say('Rendement incohérent : vérifiez Pn, U, I et cos φ.');};
+$('cab').onclick=()=>{const Ns=60*v('f')/v('p'),N=v('Nn');
+  if(!(N>0&&N<Ns)){say('Nn doit être inférieure à la vitesse de synchronisme.');return;}
+  const a=-(v('Pn')/(Math.PI*N/30))/(Ns-N);$('a').value=a.toFixed(3);$('b').value=(-a*Ns).toFixed(1);calc();};
+$('plate').oninput=calc;
+calc();window.onresize=draw;
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js'); // hors ligne
+</script>
+</body>
+</html>
