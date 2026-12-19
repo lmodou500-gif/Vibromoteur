@@ -24,11 +24,12 @@ button{background:var(--ac);border-color:var(--ac);color:var(--bg);font-weight:6
 button.s{background:none;color:var(--ac)}
 #msg{margin:8px 0 0;font-weight:600}
 img{max-width:100%;border-radius:8px;margin-top:8px}
-#board{background:var(--board);color:var(--chalk);text-align:center}
+#board,#energy{background:var(--board);color:var(--chalk);text-align:center}
 .b{border:2px solid var(--chalk);border-radius:4px;padding:8px;margin:0 auto;max-width:360px}
 .b output{display:block;color:var(--y);font-size:1.5rem;font-weight:700;font-variant-numeric:tabular-nums}
 .a{font-size:.9rem;padding:4px}
-#board .g .b{width:100%;font-size:.85rem}
+#board .g .b,#energy .g .b{width:100%;font-size:.85rem}
+#energy label{color:var(--chalk)}#energy h2{margin-top:0}
 canvas{width:100%;height:230px;touch-action:manipulation}
 </style>
 </head>
@@ -79,6 +80,19 @@ canvas{width:100%;height:230px;touch-action:manipulation}
 </div>
 <p id="ref"></p>
 </section>
+<section id="energy">
+<h2>Énergie</h2>
+<div class="g" style="margin-bottom:8px">
+<label>Durée de fonctionnement (h)<input id="hrs" type="number" step="0.1" min="0" value="1"></label>
+<label>Prix (€/kWh)<input id="price" type="number" step="0.01" min="0" value="0.25"></label>
+</div>
+<div class="g">
+<div class="b">E1 = PE1 × t<output id="e1">–</output><small id="c1"></small></div>
+<div class="b">E2 = PE2 × t<output id="e2">–</output><small id="c2"></small></div>
+</div>
+<div class="b" style="margin-top:8px">Eu = Pu × t (mécanique)<output id="eu">–</output></div>
+<p id="enote" style="font-size:.8rem">Calcul à puissance constante pendant toute la durée.</p>
+</section>
 <section>
 <h2>Spectre FFT</h2>
 <canvas id="cv"></canvas>
@@ -104,8 +118,17 @@ function calc(){
   $('oC').textContent=fmt(C,2,'N·m');
   $('oW').textContent=fmt(W,1,'rad/s');
   $('oP').textContent=fmt(P,0,'W');
-  $('o1').textContent=ok&&eta>0&&eta<=1?fmt(P/eta,0,'W'):'–';
-  $('o2').textContent=ok?fmt(P+277+454*(P/3000)**2,0,'W'):'–';
+  const pe1=ok&&eta>0&&eta<=1?P/eta:NaN, pe2=ok?P+277+454*(P/3000)**2:NaN;
+  $('o1').textContent=isFinite(pe1)?fmt(pe1,0,'W'):'–';
+  $('o2').textContent=isFinite(pe2)?fmt(pe2,0,'W'):'–';
+  /* Énergie = puissance × durée (W × h / 1000 = kWh) */
+  const t=Math.max(0,v('hrs'))||0, pr=Math.max(0,v('price'))||0;
+  const kwh=w=>w*t/1000;
+  $('e1').textContent=isFinite(pe1)?fmt(kwh(pe1),2,'kWh'):'–';
+  $('e2').textContent=isFinite(pe2)?fmt(kwh(pe2),2,'kWh'):'–';
+  $('c1').textContent=isFinite(pe1)?'≈ '+fmt(kwh(pe1)*pr,2,'€'):'';
+  $('c2').textContent=isFinite(pe2)?'≈ '+fmt(kwh(pe2)*pr,2,'€'):'';
+  $('eu').textContent=ok?fmt(kwh(P),2,'kWh'):'–';
   if(!ok)say('NR dépasse la vitesse de synchronisme : couple négatif. Vérifiez le pic choisi.');
   else if(P>1.25*v('Pn'))say('Pu dépasse 125 % de Pn : vérifiez le pic, ou les coefficients a et b.');
 }
@@ -224,7 +247,7 @@ $('ceta').onclick=()=>{const eta=v('Pn')/(Math.sqrt(3)*v('U')*v('I')*v('cos'));
 $('cab').onclick=()=>{const Ns=60*v('f')/v('p'),N=v('Nn');
   if(!(N>0&&N<Ns)){say('Nn doit être inférieure à la vitesse de synchronisme.');return;}
   const a=-(v('Pn')/(Math.PI*N/30))/(Ns-N);$('a').value=a.toFixed(3);$('b').value=(-a*Ns).toFixed(1);calc();};
-$('plate').oninput=calc;
+$('plate').oninput=calc;$('energy').oninput=calc;
 calc();window.onresize=draw;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js'); // hors ligne
 </script>
